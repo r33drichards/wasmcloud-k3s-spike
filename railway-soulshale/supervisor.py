@@ -35,6 +35,7 @@ import json
 import os
 import select
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -341,20 +342,50 @@ class Supervisor:
             self.state = "quiescing"
         log("idle: quiescing (save-all flush, stop, checkpoint)")
         self.capture_status()
+        self.save_complete.clear()  # barrier scoped to this shutdown
         self.console("save-all flush")
-        time.sleep(2)
+        # Wait for save barrier ack, not a fixed sleep (Astra P0).
+        self.save_complete.wait(timeout=60)
+        self.save_complete.clear()
         self.console("stop")
-        clean = True
-        try:
-            self.guest.wait(timeout=45)
-        except subprocess.TimeoutExpired:
-            clean = self.save_complete.is_set()
-            log(f"guest teardown hung; save barrier seen={clean}, terminating")
-            self.guest.terminate()
-            try:
-                self.guest.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.guest.kill()
+        # Clean requires: save barrier for THIS shutdown, or exit 0.
+        # Never terminate an unconfirmed save; forced teardown only
+        # after barrier (WASIX teardown hang). Nonzero exit = not clean.
+        clean = False
+        deadline = time.monotonic() + 180
+        while True:
+            rc = self.guest.poll()
+            if rc is not None:
+                clean = self.save_complete.is_set() or rc == 0
+                if rc != 0 and not self.save_complete.is_set():
+                    clean = False
+                break
+            if self.save_complete.is_set():
+                # World saved; guest may hang in teardown. Give it a
+                # grace period, then force.
+                try:
+                    rc = self.guest.wait(timeout=20)
+                    clean = True
+                except subprocess.TimeoutExpired:
+                    log("save barrier seen, teardown hung, terminating")
+                    self.guest.terminate()
+                    try:
+                        self.guest.wait(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        self.guest.kill()
+                        self.guest.wait()
+                    clean = True
+                break
+            if time.monotonic() > deadline:
+                log("save unconfirmed after 180s; NOT terminating guest, "
+                    "aborting quiesce (checkpoint will be dirty)")
+                clean = False
+                break
+            time.sleep(0.25)
+        if self.guest_alive():
+            with self.lock:
+                self.state = "awake"
+            return
         self.generation += 1
         level = os.path.join(self.data_dir, "world", "level.dat")
         env = {
@@ -368,7 +399,10 @@ class Supervisor:
             "level_dat_sha256": sha256_file(level) if os.path.exists(level) else None,
             "status_json": self.status_json.decode(errors="replace"),
         }
-        write_envelope(self.envelope_path, env)
+        try:
+            write_envelope(self.envelope_path, env)
+        except OSError as e:
+            log(f"checkpoint write failed ({e}); cold load next wake")
         with self.lock:
             self.state = "asleep"
         log(f"asleep: checkpoint generation={self.generation} clean={clean} "
@@ -424,6 +458,8 @@ class Supervisor:
                     self.start_guest()
                 if not self.wait_guest_port():
                     log("guest did not open port; dropping login")
+                    with self.lock:
+                        self.active_logins -= 1
                     return
                 if was_asleep:
                     log(f"wake: login held {time.monotonic()-wake_started:.1f}s "
@@ -454,7 +490,17 @@ class Supervisor:
                     and time.monotonic() - self.last_activity >= self.idle_secs):
                 self.quiesce()
 
+    def _sigterm(self, *_args):
+        log("SIGTERM: cooperative quiesce then exit")
+        if self.guest_alive() and self.state == "awake":
+            self.quiesce()
+        raise SystemExit(0)
+
     def run(self):
+        try:
+            signal.signal(signal.SIGTERM, self._sigterm)
+        except ValueError:
+            pass  # not main thread (tests)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("0.0.0.0", self.public_port))

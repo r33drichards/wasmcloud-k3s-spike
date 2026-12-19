@@ -62,7 +62,10 @@ def accept_loop():
 threading.Thread(target=accept_loop, daemon=True).start()
 print("fake guest ready", flush=True)
 for line in sys.stdin:
+    if line.strip() == "save-all flush":
+        print("All dimensions are saved", flush=True)
     if line.strip() == "stop":
+        print("All dimensions are saved", flush=True)
         print("fake guest stopping", flush=True)
         sys.exit(0)
 '''
