@@ -1,0 +1,18 @@
+# NOTE: Config as Code (railway.toml/json) is deprecated; new services
+# cannot opt in and legacy files stop being read (2026-12-01 / 2027-01-01
+# per conflicting docs). Treat this as a settings checklist; set the same
+# values in the dashboard or via Infrastructure as Code (.railway/railway.ts,
+# `railway config plan/apply`). Volume + TCP proxy are dashboard/IaC only.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "railway/Dockerfile"
+
+[deploy]
+# Serverless (formerly App Sleeping): sleep after 5-10 min with no
+# outbound traffic; wake on inbound traffic (incl. TCP proxy, per
+# community Minecraft templates). First connection may time out / 502.
+sleepApplication = true
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3
+# No healthcheckPath: a healthcheck is inbound traffic and the demo's
+# HTTP surface is wash dev; add one only if it does not keep it awake.

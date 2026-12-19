@@ -1,0 +1,63 @@
+# Soulshale on wasmCloud/k3s — published TCP service (wasmCloud >= 2.14.0)
+# Verify CRD field names against chart/operator 2.14.0 before apply:
+# service.ports[] {name, port, publish, protocol} per
+# https://wasmcloud.com/docs/overview/workloads/services/
+# Host must allow publishing (chart networking.publishPorts) and operator
+# must grant namespace port range (operator.publishedPortRanges) — see
+# k3s/values.yaml. Publish binds on host pod; k8s Service below exposes it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: soulshale
+  namespace: wasmcloud
+spec:
+  type: LoadBalancer
+  # k3s Klipper LB: binds node IP:25565. Pin host pod to that node
+  # (hostgroup replicas=1, nodeSelector) or published port may land on
+  # a host pod the LB does not select. externalTrafficPolicy Local keeps
+  # source IP and avoids cross-node hop to a pod without the listener.
+  externalTrafficPolicy: Local
+  selector:
+    # TODO verify label operator puts on host pods in 2.14.0
+    app.kubernetes.io/component: host
+  ports:
+    - name: minecraft
+      port: 25565
+      targetPort: 25565
+      protocol: TCP
+---
+apiVersion: runtime.wasmcloud.dev/v1alpha1
+kind: WorkloadDeployment
+metadata:
+  name: soulshale
+  namespace: wasmcloud
+spec:
+  replicas: 1
+  template:
+    spec:
+      hostSelector:
+        hostgroup: default
+      service:
+        name: soulshale-service
+        image: ghcr.io/r33drichards/soulshale-service:0.1.0
+        ports:
+          - name: minecraft
+            port: 25565
+            publish: 25565
+            protocol: TCP
+          # Bedrock UDP 19132 can be declared for intra-workload use but
+          # CANNOT be published (TCP only) — no external Bedrock.
+      hostInterfaces:
+        - namespace: wasi
+          package: sockets
+          interfaces: [tcp, tcp-create-socket, instance-network, network, ip-name-lookup]
+        - namespace: wasi
+          package: filesystem
+          interfaces: [preopens, types]
+      # TODO verify localResources/volumes shape in 2.14.0 CRD:
+      # world PVC mounted into host pod (k3s/values.yaml), preopen /world.
+      # localResources:
+      #   volumes:
+      #     - name: world
+      #       hostPath: /var/data/soulshale-world
+      #       mountPath: /world

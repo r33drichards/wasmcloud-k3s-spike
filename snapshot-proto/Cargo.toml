@@ -1,0 +1,8 @@
+[package]
+name = "snapshot-proto"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+wasmtime = "36"
+anyhow = "1"

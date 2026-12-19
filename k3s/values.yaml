@@ -1,0 +1,31 @@
+# Based on upstream values.local.yaml (k3s: Klipper LB binds LoadBalancer
+# services to node ports). Verify against chart 2.14.0 before use:
+# https://github.com/wasmCloud/wasmCloud/tree/main/charts/runtime-operator
+gateway:
+  enabled: false
+# Published service ports (wasmCloud >=2.14.0): host binds real port,
+# splices into service listener. Verify key names vs chart 2.14.0.
+networking:
+  publishPorts: true
+  publishBindAddress: 0.0.0.0
+  publishPortRange: "25565-25565"
+operator:
+  # Grant namespace published ports; grants nothing by default.
+  publishedPortRanges:
+    wasmcloud: ["25565-25565"]
+runtime:
+  hostGroups:
+    - name: default
+      replicas: 1
+      # Persistent data for wasi:filesystem preopens. Create PVC first
+      # (manifests/pvc.yaml), then uncomment:
+      # volumes:
+      #   - name: wasmcloud-data
+      #     persistentVolumeClaim:
+      #       claimName: wasmcloud-data
+      # volumeMounts:
+      #   - name: wasmcloud-data
+      #     mountPath: /var/data
+      # hostPaths:
+      #   allowed:
+      #     - /var/data
