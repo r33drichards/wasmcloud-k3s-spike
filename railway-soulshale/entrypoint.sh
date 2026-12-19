@@ -13,16 +13,16 @@ max-players=20
 pause-when-empty-seconds=60
 PROPS
 fi
-# lmoik: op level 4 (offline UUID) + creative default. Op allows
+# lmoik: op level 4 (offline UUID), survival default. Op allows
 # /gamemode creative|spectator|survival switching in-session.
 cat > /data/ops.json <<'OPS'
 [{"uuid":"a2400532-9c6b-3a52-bd64-a424df1d9a93","name":"lmoik","level":4,"bypassesPlayerLimit":true}]
 OPS
-for kv in "gamemode=creative" "force-gamemode=true"; do
+for kv in "gamemode=survival" "force-gamemode=true"; do
   k=${kv%%=*}
   if grep -q "^$k=" /data/server.properties; then sed -i "s/^$k=.*/$kv/" /data/server.properties; else echo "$kv" >> /data/server.properties; fi
 done
-echo "Seeded ops.json lmoik op4, gamemode=creative force-gamemode=true"
+echo "Seeded ops.json lmoik op4, gamemode=survival force-gamemode=true"
 # Pre-seed vanilla cache: WASIX guest cannot do HTTP HEAD/range download of
 # Mojang server.jar (unsupported), so it crash-loops on first start with an
 # empty volume. Soulshale skips download entirely if either the extracted
