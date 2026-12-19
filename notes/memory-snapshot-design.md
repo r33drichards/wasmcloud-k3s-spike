@@ -184,3 +184,22 @@ https://docs.wasmer.io/runtime/cli/
 https://docs.wasmer.io/edge/learn/instaboot/
 https://docs.rs/crate/wasmtime-wizer/latest
 https://wasmcloud.com/docs/overview/workloads/services/
+
+## Wired (2026-12-19, cooperative checkpoint supervisor)
+
+Astra plan review (thread 01a28d86): ship as durable clean-shutdown
+protocol, not memory snapshot; envelope advisory, world authoritative;
+dirty run-state published before guest start kills stale-clean hole;
+login during quiesce held at admission gate; exit != Railway sleep, so
+supervisor stays resident, guest destroyed, no outbound while asleep.
+
+Implemented `railway-soulshale/supervisor.py`: owns :25565, guest :25566,
+idle quiesce (save-all flush -> stop -> checkpoint envelope on /data),
+asleep status answered from cached JSON, login held + guest restart +
+proxy. WASIX guest saves all dimensions on stop then hangs in thread
+teardown (observed 120s+), so clean = "All dimensions are saved"
+barrier seen in guest log, teardown then forced.
+
+Measured locally, real WASIX guest: first cold Done 30.873s (world gen),
+existing-world Done 5.257s, asleep status 0.00s, wake login held 4.3s
+until guest port open, checkpoint generation=1 clean=True restored.
