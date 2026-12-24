@@ -262,8 +262,6 @@ class Supervisor:
             open(marker, "w").write("done\n")
         pattern = re.compile(r"^(r\.-?\d+\.-?\d+\.vwr)\.\d+-\d+\.tmp$")
         for root, _dirs, files in os.walk(world):
-            if os.path.basename(root) != "region":
-                continue
             by_final = {}
             for name in files:
                 m = pattern.match(name)

@@ -3,7 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # Wasmer runtime
 RUN curl -fsSL https://get.wasmer.io | sh -s -- v7.6.0 || curl -fsSL https://get.wasmer.io | sh
 ENV PATH="/root/.wasmer/bin:${PATH}"
-ARG WASM_URL=https://github.com/r33drichards/wasmcloud-k3s-spike/releases/download/soulshale-wasix-v2/soulshale-wasix.wasm
+ARG WASM_URL=https://github.com/r33drichards/wasmcloud-k3s-spike/releases/download/soulshale-wasix-v3/soulshale-wasix.wasm
 RUN mkdir -p /app /data && curl -fsSL -o /app/soulshale-wasix.wasm "$WASM_URL" && ls -lh /app
 # Vanilla server jar (Minecraft 26.4, pinned SHA-1) baked in host-side:
 # WASIX guest cannot HEAD/range-download it, entrypoint seeds it onto the
