@@ -7,7 +7,7 @@ mkdir -p /data
 if [ ! -f /data/server.properties ]; then
   cat > /data/server.properties <<'PROPS'
 online-mode=false
-server-port=25565
+server-port=25566
 motd=Soulshale WASIX offline
 max-players=20
 pause-when-empty-seconds=60
@@ -38,4 +38,15 @@ if [ ! -f "/data/cache/vanilla/$VANILLA_SHA1/.complete" ] && [ ! -f "/data/cache
   mv "/data/cache/vanilla/server-$VANILLA_SHA1.jar.tmp" "/data/cache/vanilla/server-$VANILLA_SHA1.jar"
   echo "Seeded vanilla server jar into /data/cache/vanilla (offline extraction, no guest download)"
 fi
-exec wasmer run --net --volume /data:/server --env SOULSHALE_DIR=/server /app/soulshale-wasix.wasm
+# Guest binds 25566; supervisor owns 25565, quiesces idle guest into a
+# checkpoint envelope on /data, answers status while asleep, wakes on login.
+# SOULSHALE_SUPERVISOR=0 = direct guest on 25565 (pre-snapshot behaviour).
+for kv in "server-port=25566"; do
+  k=${kv%%=*}
+  if grep -q "^$k=" /data/server.properties; then sed -i "s/^$k=.*/$kv/" /data/server.properties; else echo "$kv" >> /data/server.properties; fi
+done
+if [ "${SOULSHALE_SUPERVISOR:-1}" = "0" ]; then
+  sed -i "s/^server-port=.*/server-port=25565/" /data/server.properties
+  exec wasmer run --net --volume /data:/server --env SOULSHALE_DIR=/server /app/soulshale-wasix.wasm
+fi
+exec python3 /app/supervisor.py

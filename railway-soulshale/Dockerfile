@@ -1,5 +1,5 @@
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils python3 && rm -rf /var/lib/apt/lists/*
 # Wasmer runtime
 RUN curl -fsSL https://get.wasmer.io | sh -s -- v7.6.0 || curl -fsSL https://get.wasmer.io | sh
 ENV PATH="/root/.wasmer/bin:${PATH}"
@@ -14,6 +14,7 @@ RUN curl -fsSL -o /app/vanilla-server.jar "https://piston-data.mojang.com/v1/obj
  && echo "$VANILLA_SHA1  /app/vanilla-server.jar" | sha1sum -c - \
  && ls -lh /app/vanilla-server.jar
 COPY railway-soulshale/entrypoint.sh /entrypoint.sh
+COPY railway-soulshale/supervisor.py /app/supervisor.py
 RUN chmod +x /entrypoint.sh
 EXPOSE 25565
 ENTRYPOINT ["/entrypoint.sh"]
