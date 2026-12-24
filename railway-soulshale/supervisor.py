@@ -350,6 +350,9 @@ class Supervisor:
                 rows.append((st.st_mtime, st.st_size,
                              os.path.relpath(path, self.data_dir)))
         rows.sort(reverse=True)
+        for mtime, size, rel in rows:
+            if "/region/" in rel:
+                log(f"  region {rel} size={size} mtime={int(mtime)}")
         log(f"world files: {len(rows)} total, newest:")
         for mtime, size, rel in rows[:15]:
             log(f"  {rel} size={size} mtime={int(mtime)}")
