@@ -244,8 +244,26 @@ class Supervisor:
         """
         import re
         world = os.path.join(self.data_dir, "world")
+        # One-time cleanup: first rescue renamed entities/poi temps from
+        # mismatched generations, so guest refuses chunks whose terrain
+        # generation lacks them ("missing terrain with stored entities").
+        # Quarantine those finals; terrain finals stay authoritative.
+        marker = os.path.join(self.data_dir, ".entities-poi-quarantined")
+        if not os.path.exists(marker):
+            for root, _dirs, files in os.walk(world):
+                if os.path.basename(root) in ("entities", "poi"):
+                    for name in files:
+                        if name.endswith(".vwr"):
+                            qdir = os.path.join(root, "quarantine-mismatched")
+                            os.makedirs(qdir, exist_ok=True)
+                            os.rename(os.path.join(root, name),
+                                      os.path.join(qdir, name))
+                            log(f"quarantined mismatched {root}/{name}")
+            open(marker, "w").write("done\n")
         pattern = re.compile(r"^(r\.-?\d+\.-?\d+\.vwr)\.\d+-\d+\.tmp$")
         for root, _dirs, files in os.walk(world):
+            if os.path.basename(root) != "region":
+                continue
             by_final = {}
             for name in files:
                 m = pattern.match(name)
