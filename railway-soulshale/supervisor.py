@@ -26,7 +26,7 @@ Env:
   SOULSHALE_DATA_DIR            default /data
   SOULSHALE_PUBLIC_PORT         default 25565
   SOULSHALE_GUEST_PORT          default 25566
-  SOULSHALE_SNAPSHOT_IDLE_SECS  default 300 (0 disables quiesce)
+  SOULSHALE_SNAPSHOT_IDLE_SECS  default 90 (0 disables quiesce)
   SOULSHALE_GUEST_CMD           default wasmer run ... (shell-split)
   SOULSHALE_WASM_PATH           default /app/soulshale-wasix.wasm (hashed)
 """
@@ -226,6 +226,7 @@ class Supervisor:
         self.generation = 0
         self.guest_ready = False
         self.save_complete = threading.Event()
+        self.saved_game = threading.Event()
         self.artifact_sha256 = None
         if wasm_path and os.path.exists(wasm_path):
             self.artifact_sha256 = sha256_file(wasm_path)
@@ -287,6 +288,8 @@ class Supervisor:
                 print(line, flush=True)
                 if "All dimensions are saved" in line:
                     self.save_complete.set()
+                if "Saved the game" in line:
+                    self.saved_game.set()
         except (ValueError, OSError):
             pass
 
@@ -334,6 +337,23 @@ class Supervisor:
         except Exception as e:  # keep previous/default status
             log(f"status capture failed, keeping cached: {e}")
 
+    def log_world_files(self):
+        world = os.path.join(self.data_dir, "world")
+        rows = []
+        for root, _dirs, files in os.walk(world):
+            for name in files:
+                path = os.path.join(root, name)
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                rows.append((st.st_mtime, st.st_size,
+                             os.path.relpath(path, self.data_dir)))
+        rows.sort(reverse=True)
+        log(f"world files: {len(rows)} total, newest:")
+        for mtime, size, rel in rows[:15]:
+            log(f"  {rel} size={size} mtime={int(mtime)}")
+
     def quiesce(self):
         """Idle -> save world -> stop guest -> checkpoint envelope -> asleep."""
         with self.lock:
@@ -343,9 +363,13 @@ class Supervisor:
         log("idle: quiescing (save-all flush, stop, checkpoint)")
         self.capture_status()
         self.save_complete.clear()  # barrier scoped to this shutdown
+        self.saved_game.clear()
         self.console("save-all flush")
-        # Wait for save barrier ack, not a fixed sleep (Astra P0).
-        self.save_complete.wait(timeout=60)
+        # "Saved the game" acks save-all; "All dimensions are saved" only
+        # prints on stop. Waiting for the latter here burned the full 60s
+        # and let Railway serverless sleep kill the container mid-save.
+        if not self.saved_game.wait(timeout=60):
+            log("save-all not acked in 60s; proceeding to stop")
         self.save_complete.clear()
         self.console("stop")
         # Clean requires: save barrier for THIS shutdown, or exit 0.
@@ -386,6 +410,15 @@ class Supervisor:
             with self.lock:
                 self.state = "awake"
             return
+        # Flush host page cache to the Railway volume before checkpointing:
+        # guest fsync under WASIX may not reach the volume, and Railway
+        # stops the container soon after we go asleep.
+        try:
+            os.sync()
+            log("os.sync() done after guest exit")
+        except OSError as e:
+            log(f"os.sync() failed: {e}")
+        self.log_world_files()
         self.generation += 1
         level = os.path.join(self.data_dir, "world", "level.dat")
         env = {
@@ -525,7 +558,7 @@ def main():
         data_dir=data_dir,
         public_port=int(os.environ.get("SOULSHALE_PUBLIC_PORT", "25565")),
         guest_port=int(os.environ.get("SOULSHALE_GUEST_PORT", "25566")),
-        idle_secs=int(os.environ.get("SOULSHALE_SNAPSHOT_IDLE_SECS", "300")),
+        idle_secs=int(os.environ.get("SOULSHALE_SNAPSHOT_IDLE_SECS", "90")),
         guest_cmd=guest_cmd,
         wasm_path=os.environ.get("SOULSHALE_WASM_PATH",
                                  "/app/soulshale-wasix.wasm"),
