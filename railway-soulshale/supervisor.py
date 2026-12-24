@@ -232,6 +232,37 @@ class Supervisor:
             self.artifact_sha256 = sha256_file(wasm_path)
 
     # guest lifecycle -------------------------------------------------
+    def rescue_region_tmp(self):
+        """Rename orphaned region temp files to their final names.
+
+        Guest bug (fixed in soulshale-wasix-v2): new .vwr region files
+        were published with hard_link, which silently never materializes
+        under WASIX/Wasmer, so every boot wrote chunks into
+        r.<x>.<z>.vwr.<pid>-<n>.tmp and the next boot ignored them.
+        If the final name is missing, the newest temp generation is the
+        most recent complete copy; publish it before the guest starts.
+        """
+        import re
+        world = os.path.join(self.data_dir, "world")
+        pattern = re.compile(r"^(r\.-?\d+\.-?\d+\.vwr)\.\d+-\d+\.tmp$")
+        for root, _dirs, files in os.walk(world):
+            by_final = {}
+            for name in files:
+                m = pattern.match(name)
+                if m:
+                    by_final.setdefault(m.group(1), []).append(name)
+            for final, tmps in by_final.items():
+                target = os.path.join(root, final)
+                if os.path.exists(target):
+                    continue
+                newest = max(tmps, key=lambda n: os.stat(
+                    os.path.join(root, n)).st_mtime)
+                try:
+                    os.rename(os.path.join(root, newest), target)
+                    log(f"rescued region file {final} from {newest}")
+                except OSError as e:
+                    log(f"region rescue failed for {final}: {e}")
+
     def start_guest(self):
         with self.lock:
             if self.guest and self.guest.poll() is None:
@@ -258,6 +289,7 @@ class Supervisor:
                 "artifact_sha256": self.artifact_sha256,
                 "level_dat_sha256": None, "status_json": None,
             })
+            self.rescue_region_tmp()
             log(f"starting guest: {' '.join(self.guest_cmd)}")
             self.save_complete.clear()
             self.guest = subprocess.Popen(
